@@ -9,7 +9,6 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <stdbool.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,7 +21,6 @@ static opentrack_source_config *ot_config = NULL;
 static int udp_fd = -1;
 static struct sockaddr_storage udp_addr;
 static socklen_t udp_addr_len = 0;
-static uint32_t frame_number = 0;
 
 static void opentrack_close_socket() {
     if (udp_fd != -1) {
@@ -145,17 +143,12 @@ static void opentrack_set_config_func(void *new_config) {
     }
 }
 
-static void opentrack_handle_device_disconnect_func() {
-    // keep socket open; opentrack may still accept data for other sources
-    frame_number = 0;
-}
-
 static void opentrack_handle_pose_data_func(imu_pose_type pose, imu_euler_type velocities, bool imu_calibrated, ipc_values_type *ipc_values) {
     (void)ipc_values;
 
     if (!ot_config || !ot_config->enabled || !imu_calibrated || udp_fd == -1) return;
 
-    // Map to OpenTrack expected payload: 6 doubles (x,y,z,yaw,pitch,roll) + uint32 frame number
+    // Map to OpenTrack expected payload: 6 doubles (x,y,z,yaw,pitch,roll)
     // Units: the PHP PoC scaled position by 10 and used degrees for yaw/pitch/roll.
     double payload[6] = {0};
 
@@ -172,14 +165,7 @@ static void opentrack_handle_pose_data_func(imu_pose_type pose, imu_euler_type v
         payload[5] = pose.euler.roll;
     }
 
-    // Build buffer: 6 doubles + uint32
-    uint8_t buffer[6 * sizeof(double) + sizeof(uint32_t)];
-    memcpy(buffer, payload, 6 * sizeof(double));
-    uint32_t fn = frame_number++;
-    memcpy(buffer + 6 * sizeof(double), &fn, sizeof(uint32_t));
-
-    ssize_t to_send = sizeof(buffer);
-    ssize_t sent = sendto(udp_fd, buffer, to_send, 0, (struct sockaddr *)&udp_addr, udp_addr_len);
+    ssize_t sent = sendto(udp_fd, payload, sizeof(payload), 0, (struct sockaddr *)&udp_addr, udp_addr_len);
     if (sent < 0) {
         static int err_count = 0;
         if (err_count++ % 100 == 0) // rate limit errors
@@ -187,16 +173,10 @@ static void opentrack_handle_pose_data_func(imu_pose_type pose, imu_euler_type v
     }
 }
 
-static void opentrack_reset_pose_data_func() {
-    frame_number = 0;
-}
-
 const plugin_type opentrack_source_plugin = {
     .id = "opentrack_source",
     .default_config = opentrack_default_config_func,
     .handle_config_line = opentrack_handle_config_line_func,
     .set_config = opentrack_set_config_func,
-    .handle_pose_data = opentrack_handle_pose_data_func,
-    .reset_pose_data = opentrack_reset_pose_data_func,
-    .handle_device_disconnect = opentrack_handle_device_disconnect_func
+    .handle_pose_data = opentrack_handle_pose_data_func
 };

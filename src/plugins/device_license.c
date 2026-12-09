@@ -347,8 +347,8 @@ void refresh_license(bool force, char** requested_features, int requested_featur
                     // Reopen the file
                     file = fopen(file_path, "r");
                     if (file == NULL) {
-                        free(file_path);
                         log_error("Error opening file (%s): %d\n", file_path, errno);
+                        free(file_path);
                         break;
                     }
                 }
